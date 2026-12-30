@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -21,35 +21,37 @@ jobs:
       - name: Ensure Android project files exist
         run: |
           if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
-            flutter create --platforms=android --org com.example.filetovideo .
+            flutter create --platforms=android --project-name file_to_video_app --org com.example.filetovideo .
           fi
       - name: Configure Android permissions and minSdk
         run: |
-          python3 -c '
-          import os, re
-          manifest = "android/app/src/main/AndroidManifest.xml"
-          if os.path.exists(manifest):
-              with open(manifest, "r") as f:
-                  c = f.read()
-              perms = """    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+          python3 - << 'EOF'
+          import re, glob
+
+          manifests = glob.glob("android/**/AndroidManifest.xml", recursive=True)
+          perms = """    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
               <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
               <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
           """
-              if "READ_MEDIA_IMAGES" not in c:
+          for manifest in manifests:
+              with open(manifest, "r", encoding="utf-8") as f:
+                  c = f.read()
+              if "READ_MEDIA_IMAGES" not in c and "<application" in c:
                   c = c.replace("<application", perms + "    <application", 1)
-                  with open(manifest, "w") as f:
+                  with open(manifest, "w", encoding="utf-8") as f:
                       f.write(c)
-          for g in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
-              if os.path.exists(g):
-                  with open(g, "r") as f:
-                      gc = f.read()
-                  gc = re.sub(r"minSdkVersion\s+\d+", "minSdkVersion 24", gc)
-                  gc = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 24", gc)
-                  gc = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", gc)
-                  with open(g, "w") as f:
-                      f.write(gc)
-          '
+
+          gradles = glob.glob("android/app/build.gradle*")
+          for g in gradles:
+              with open(g, "r", encoding="utf-8") as f:
+                  gc = f.read()
+              gc = re.sub(r"minSdkVersion\s+\d+", "minSdkVersion 24", gc)
+              gc = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 24", gc)
+              gc = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", gc)
+              with open(g, "w", encoding="utf-8") as f:
+                  f.write(gc)
+          EOF
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
