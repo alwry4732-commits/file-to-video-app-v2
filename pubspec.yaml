@@ -1,4 +1,4 @@
-name: file_to_video_app
+name: file_to_video_app_v2
 description: Convert images and PDFs with audio into an Android video.
 publish_to: 'none'
 version: 1.0.0+1
