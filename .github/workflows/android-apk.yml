@@ -27,41 +27,8 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Force SDK 35 on subprojects
-        run: |
-          python3 - << 'EOF'
-          import glob, os, re
-
-          for path in glob.glob("android/app/build.gradle*"):
-              with open(path, "r", encoding="utf-8") as f:
-                  g = f.read()
-              g = re.sub(r"\bminSdkVersion\s+\d+", "minSdkVersion 24", g)
-              g = re.sub(r"\bcompileSdkVersion\s+\d+", "compileSdkVersion 35", g)
-              g = re.sub(r"\btargetSdkVersion\s+\d+", "targetSdkVersion 35", g)
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(g)
-
-          root_gradle = "android/build.gradle"
-          marker = "// FORCE_SDK_35_SUBPROJECTS"
-          hook = """
-// FORCE_SDK_35_SUBPROJECTS
-subprojects { sub ->
-    afterEvaluate {
-        if (sub.hasProperty("android")) {
-            sub.android {
-                compileSdkVersion 35
-            }
-        }
-    }
-}
-"""
-          if os.path.isfile(root_gradle):
-              with open(root_gradle, "r", encoding="utf-8") as f:
-                  rg = f.read()
-              if marker not in rg:
-                  with open(root_gradle, "w", encoding="utf-8") as f:
-                      f.write(rg + "\n" + hook)
-          EOF
+      - name: Patch Gradle SDK 35
+        run: bash scripts/patch_sdk35.sh
 
       - name: Build release APK
         run: flutter build apk --release --stacktrace
