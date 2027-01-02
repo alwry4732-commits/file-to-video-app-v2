@@ -3,7 +3,8 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 jobs:
   build:
@@ -27,17 +28,27 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Generate Android platform files
-        run: flutter create --platforms=android --project-name=file_to_video_app_v2
+      - name: Regenerate Android platform files
+        run: |
+          set -e
+          rm -rf android
+          flutter create --platforms=android --project-name file_to_video_app_v2 .
 
       - name: Patch Gradle SDK 35
-        run: bash scripts/patch_sdk35.sh
+        run: |
+          set -e
+          if [ -f scripts/patch_sdk35.sh ]; then
+            bash scripts/patch_sdk35.sh
+          else
+            echo "scripts/patch_sdk35.sh not found, skipping"
+          fi
 
       - name: Build release APK
-        run: flutter build apk --release --verbose
+        run: flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
