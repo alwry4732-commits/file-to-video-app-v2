@@ -9,57 +9,106 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
+
+      - name: Setup Flutter 3.24.0
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.0'
           channel: 'stable'
+
       - name: Ensure Android project files exist
         run: |
           if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
             flutter create --platforms=android --project-name file_to_video_app_v2 --org com.example.filetovideo .
           fi
-      - name: Configure Android permissions and SDK versions
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      - name: Configure Android manifest and SDK 35
         run: |
           python3 - << 'EOF'
-          import re, glob
+          import glob, os, re
 
+          # 1. Add missing media/storage permissions cleanly inside <manifest>
           manifests = glob.glob("android/**/AndroidManifest.xml", recursive=True)
-          perms = """    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-          """
-          for manifest in manifests:
-              with open(manifest, "r", encoding="utf-8") as f:
-                  c = f.read()
-              if "READ_MEDIA_IMAGES" not in c and "<application" in c:
-                  c = c.replace("<application", perms + "    <application", 1)
-                  with open(manifest, "w", encoding="utf-8") as f:
-                      f.write(c)
+          perms_block = (
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n'
+              '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n'
+              '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n'
+              '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n'
+          )
+          for path in manifests:
+              with open(path, "r", encoding="utf-8") as f:
+                  content = f.read()
+              if "READ_MEDIA_IMAGES" not in content:
+                  updated, count = re.subn(
+                      r"(<manifest[^>]*>)",
+                      r"\1\n" + perms_block,
+                      content,
+                      count=1,
+                  )
+                  if count > 0:
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(updated)
 
-          gradles = glob.glob("android/app/build.gradle*")
-          for g in gradles:
-              with open(g, "r", encoding="utf-8") as f:
-                  gc = f.read()
-              gc = re.sub(r"minSdkVersion\s+\d+", "minSdkVersion 24", gc)
-              gc = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 24", gc)
-              gc = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", gc)
-              gc = re.sub(r"compileSdkVersion\s+\d+", "compileSdkVersion 35", gc)
-              gc = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 35", gc)
-              gc = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", gc)
-              gc = re.sub(r"targetSdkVersion\s+\d+", "targetSdkVersion 35", gc)
-              gc = re.sub(r"targetSdk\s*=\s*\d+", "targetSdk = 35", gc)
-              with open(g, "w", encoding="utf-8") as f:
-                  f.write(gc)
+          # 2. Update app Gradle SDK values
+          for path in glob.glob("android/app/build.gradle*"):
+              with open(path, "r", encoding="utf-8") as f:
+                  g = f.read()
+              g = re.sub(r"\bminSdkVersion\s+\d+", "minSdkVersion 24", g)
+              g = re.sub(r"\bminSdk\s*=\s*(\d+|flutter\.minSdkVersion)", "minSdk = 24", g)
+              g = re.sub(r"\bcompileSdkVersion\s+\d+", "compileSdkVersion 35", g)
+              g = re.sub(r"\bcompileSdk\s*=\s*(\d+|flutter\.compileSdkVersion)", "compileSdk = 35", g)
+              g = re.sub(r"\btargetSdkVersion\s+\d+", "targetSdkVersion 35", g)
+              g = re.sub(r"\btargetSdk\s*=\s*(\d+|flutter\.targetSdkVersion)", "targetSdk = 35", g)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(g)
+
+          # 3. Force SDK 35 on subprojects (such as :gal) in root build.gradle
+          root_gradle = "android/build.gradle"
+          hook_marker = "// FORCE_SDK_35_SUBPROJECTS"
+          hook = f"""
+{hook_marker}
+subprojects {{ sub ->
+    afterEvaluate {{
+        if (sub.hasProperty("android")) {{
+            sub.android {{
+                if (compileSdkVersion == null) {{
+                    compileSdkVersion 35
+                }}
+                compileSdk = 35
+                defaultConfig {{
+                    if (minSdkVersion == null || (minSdkVersion.hasProperty("apiLevel") && minSdkVersion.apiLevel < 24)) {{
+                        minSdkVersion 24
+                    }}
+                }}
+            }}
+        }}
+    }}
+}}
+"""
+          if os.path.isfile(root_gradle):
+              with open(root_gradle, "r", encoding="utf-8") as f:
+                  rg = f.read()
+              if hook_marker not in rg:
+                  with open(root_gradle, "w", encoding="utf-8") as f:
+                      f.write(rg + "\n" + hook)
           EOF
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+
+      - name: Build release APK
+        run: flutter build apk --release --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
