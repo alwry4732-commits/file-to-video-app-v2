@@ -13,7 +13,7 @@ dependencies:
   pdfx: ^2.6.0
   image: ^4.2.0
   path_provider: ^2.1.4
-  ffmpeg_kit_flutter_new: ^1.0.0
+  #ffmpeg_kit_flutter_new: ^1.0.0
   #gal: ^2.3.0
 
 dev_dependencies:
