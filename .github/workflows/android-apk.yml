@@ -28,7 +28,7 @@ jobs:
         run: flutter pub get
 
       - name: Generate Android platform files
-        run: flutter create --platforms=android --project-name file_to_video_app_v2
+        run: flutter create --platforms=android --project-name=file_to_video_app_v2
 
       - name: Patch Gradle SDK 35
         run: bash scripts/patch_sdk35.sh
