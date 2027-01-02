@@ -27,6 +27,9 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
+      - name: Generate Android platform files
+        run: flutter create --platforms=android .
+
       - name: Patch Gradle SDK 35
         run: bash scripts/patch_sdk35.sh
 
