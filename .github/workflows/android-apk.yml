@@ -24,82 +24,41 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
 
-      - name: Ensure Android project files exist
-        run: |
-          if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
-            flutter create --platforms=android --project-name file_to_video_app_v2 --org com.example.filetovideo .
-          fi
-
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Configure Android manifest and SDK 35
+      - name: Force SDK 35 on subprojects
         run: |
           python3 - << 'EOF'
           import glob, os, re
 
-          # 1. Add missing media/storage permissions cleanly inside <manifest>
-          manifests = glob.glob("android/**/AndroidManifest.xml", recursive=True)
-          perms_block = (
-              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n'
-              '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n'
-              '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n'
-              '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n'
-          )
-          for path in manifests:
-              with open(path, "r", encoding="utf-8") as f:
-                  content = f.read()
-              if "READ_MEDIA_IMAGES" not in content:
-                  updated, count = re.subn(
-                      r"(<manifest[^>]*>)",
-                      r"\1\n" + perms_block,
-                      content,
-                      count=1,
-                  )
-                  if count > 0:
-                      with open(path, "w", encoding="utf-8") as f:
-                          f.write(updated)
-
-          # 2. Update app Gradle SDK values
           for path in glob.glob("android/app/build.gradle*"):
               with open(path, "r", encoding="utf-8") as f:
                   g = f.read()
               g = re.sub(r"\bminSdkVersion\s+\d+", "minSdkVersion 24", g)
-              g = re.sub(r"\bminSdk\s*=\s*(\d+|flutter\.minSdkVersion)", "minSdk = 24", g)
               g = re.sub(r"\bcompileSdkVersion\s+\d+", "compileSdkVersion 35", g)
-              g = re.sub(r"\bcompileSdk\s*=\s*(\d+|flutter\.compileSdkVersion)", "compileSdk = 35", g)
               g = re.sub(r"\btargetSdkVersion\s+\d+", "targetSdkVersion 35", g)
-              g = re.sub(r"\btargetSdk\s*=\s*(\d+|flutter\.targetSdkVersion)", "targetSdk = 35", g)
               with open(path, "w", encoding="utf-8") as f:
                   f.write(g)
 
-          # 3. Force SDK 35 on subprojects (such as :gal) in root build.gradle
           root_gradle = "android/build.gradle"
-          hook_marker = "// FORCE_SDK_35_SUBPROJECTS"
-          hook = f"""
-{hook_marker}
-subprojects {{ sub ->
-    afterEvaluate {{
-        if (sub.hasProperty("android")) {{
-            sub.android {{
-                if (compileSdkVersion == null) {{
-                    compileSdkVersion 35
-                }}
-                compileSdk = 35
-                defaultConfig {{
-                    if (minSdkVersion == null || (minSdkVersion.hasProperty("apiLevel") && minSdkVersion.apiLevel < 24)) {{
-                        minSdkVersion 24
-                    }}
-                }}
-            }}
-        }}
-    }}
-}}
+          marker = "// FORCE_SDK_35_SUBPROJECTS"
+          hook = """
+// FORCE_SDK_35_SUBPROJECTS
+subprojects { sub ->
+    afterEvaluate {
+        if (sub.hasProperty("android")) {
+            sub.android {
+                compileSdkVersion 35
+            }
+        }
+    }
+}
 """
           if os.path.isfile(root_gradle):
               with open(root_gradle, "r", encoding="utf-8") as f:
                   rg = f.read()
-              if hook_marker not in rg:
+              if marker not in rg:
                   with open(root_gradle, "w", encoding="utf-8") as f:
                       f.write(rg + "\n" + hook)
           EOF
