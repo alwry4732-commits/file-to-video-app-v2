@@ -19,11 +19,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Flutter 3.24.0
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.0'
-          channel: 'stable'
+          cache: true
 
       - name: Get Flutter dependencies
         run: flutter pub get
@@ -32,20 +32,33 @@ jobs:
         run: |
           set -e
           rm -rf android
-          flutter create --platforms=android --project-name file_to_video_app_v2 .
+          flutter create --platforms=android --project-name=file_to_video_app_v2 .
 
-      - name: Patch Gradle SDK 35
+      - name: Configure Kotlin version
         run: |
-          set -e
-          if [ -f scripts/patch_sdk35.sh ]; then
-            bash scripts/patch_sdk35.sh
-          else
-            echo "scripts/patch_sdk35.sh not found, skipping"
-          fi
-      - name: Bump Kotlin version
-        run: |
-          sed -i "s/ext.kotlin_version = .*/ext.kotlin_version = '2.0.21'/" android/build.gradle || true
-          sed -i 's/id "org.jetbrains.kotlin.android" version "[^"]*"/id "org.jetbrains.kotlin.android" version "2.0.21"/' android/settings.gradle || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          bg = Path("android/build.gradle")
+          if bg.exists():
+              txt = bg.read_text()
+              if "ext.kotlin_version" in txt:
+                  txt = re.sub(r"ext\.kotlin_version\s*=\s*['\"][^'\"]+['\"]", "ext.kotlin_version = '2.0.21'", txt)
+              else:
+                  txt = re.sub(r"(buildscript\s*\{\s*)", r"\1\n    ext.kotlin_version = '2.0.21'\n", txt, count=1)
+              bg.write_text(txt)
+
+          sg = Path("android/settings.gradle")
+          if sg.exists():
+              txt = sg.read_text()
+              txt = re.sub(
+                  r'(id\s+"org\.jetbrains\.kotlin\.android"\s+version\s+")[^"]+(")',
+                  r'\g<1>2.0.21\2',
+                  txt,
+              )
+              sg.write_text(txt)
+          PY
 
       - name: Build release APK
         run: flutter build apk --release --no-tree-shake-icons
